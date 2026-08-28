@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Advanced Sales Map</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+body{margin:0;font-family:Arial;background:#f5f7fb;color:#172033}header{padding:14px 16px;background:#fff;border-bottom:1px solid #ddd}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:12px;padding:12px}.side{display:flex;flex-direction:column;gap:12px;align-self:start}.card{background:#fff;border:1px solid #d9dee8;border-radius:12px;padding:12px}#map{height:760px;border:1px solid #d9dee8;border-radius:12px}
+h1{font-size:21px;margin:0 0 4px}h2{font-size:15px;margin:0 0 8px}.muted{font-size:12px;color:#667085}.row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{display:block;font-size:12px;font-weight:700;margin:7px 0 4px}input,select,textarea,button{font:inherit}input,select,textarea{width:100%;box-sizing:border-box;padding:9px;border:1px solid #c8ced8;border-radius:8px;font-size:16px}textarea{min-height:65px}
+button{padding:9px 11px;border:1px solid #bfc7d4;border-radius:8px;background:#fff;font-weight:700;cursor:pointer}.primary{width:100%;background:#172033;color:#fff;margin-top:8px}.account-list{height:300px;overflow-y:auto;border:1px solid #ddd;border-radius:9px;padding:7px}.acct{display:block;width:100%;text-align:left;margin-bottom:7px}.status{font-size:12px;margin-top:6px}.ok{color:#147a3d}.err{color:#b42318}.warn{color:#9a6700}
+#map{position:sticky;top:12px;align-self:start}.hidden{display:none!important}
+#loginGate{max-width:460px;margin:70px auto;background:#fff;border:1px solid #d9dee8;border-radius:14px;padding:22px}
+#loginGate h2{font-size:21px;margin-bottom:8px}
+#loginGate .primary{margin-top:12px}
+@media(max-width:900px){.app{grid-template-columns:1fr}#map{height:520px;position:static}#loginGate{margin:25px 12px}}
+</style>
+</head>
+<body>
+<header><h1>Advanced Sales Map</h1><div class="muted">Live sales territory map with cloud-synced account data.</div></header>
+<div id="loginGate">
+  <h2>Advanced Sales Map</h2>
+  <div class="muted">Sign in to view the territory map and account information.</div>
+  <label>Email</label><input id="gateEmail" type="email" autocomplete="email">
+  <label>Password</label><input id="gatePassword" type="password" autocomplete="current-password">
+  <button id="gateSignin" class="primary" type="button">Sign in</button>
+  <div id="gateMsg" class="status"></div>
+</div>
+
+<div class="app hidden" id="mainApp">
+<div id="map"></div>
+<div class="side">
+
+<div class="card" id="entryCard">
+  <h2>Add / update account</h2>
+  <form id="form">
+    <input id="editId" type="hidden">
+    <label>Company / facility</label><input id="company" required>
+    <label>Street address</label><input id="address">
+    <div class="row">
+      <div>
+        <label>Status</label>
+        <select id="status">
+          <option value="potential">Potential</option>
+          <option value="active">Active</option>
+          <option value="warm">Warm</option>
+          <option value="lost">Lost</option>
+        </select>
+      </div>
+      <div>
+        <label>Contact</label><input id="contact">
+      </div>
+    </div>
+    <label>Notes</label><textarea id="notes"></textarea>
+    <div class="row">
+      <div><label>Latitude *</label><input id="lat" required></div>
+      <div><label>Longitude *</label><input id="lon" required></div>
+    </div>
+    <button class="primary">Save to cloud & pin</button>
+    <div class="muted" style="margin-top:6px">Use Google Maps to copy exact latitude/longitude, or click the map to fill the coordinates.</div>
+    <div id="formMsg" class="status"></div>
+  </form>
+</div>
+
+<div class="card">
+  <h2>Account list</h2>
+  <div id="list" class="account-list"></div>
+</div>
+
+<div class="card">
+  <h2>Import old account list</h2>
+  <input id="importCsv" type="file" accept=".csv,text/csv">
+  <button id="previewImport" type="button" style="margin-top:8px">Preview CSV import</button>
+  <div id="importMsg" class="status"></div>
+  <div class="muted" style="margin-top:6px">Checks the CSV against your cloud accounts first. Existing company or location matches are skipped.</div>
+</div>
+
+<div class="card">
+  <h2>Cloud sync</h2>
+  <button id="refresh">Refresh</button>
+  <div id="syncMsg" class="status warn">Not connected</div>
+</div>
+
+<div class="card">
+  <h2>Sign in</h2>
+  <label>Email</label><input id="email" type="email">
+  <label>Password</label><input id="password" type="password">
+  <div style="display:flex;gap:7px;margin-top:8px">
+    <button id="signin">Sign in</button>
+    <button id="signup">Create account</button>
+    <button id="signout" style="display:none">Sign out</button>
+  </div>
+  <div id="authMsg" class="status"></div>
+</div>
+
+<div class="card hidden">
+  <h2>Cloud setup</h2>
+  <label>Supabase Project URL</label><input id="url">
+  <label>Publishable / anon key</label><input id="key" type="password">
+  <button id="connect" class="primary">Connect</button>
+  <div id="setupMsg" class="status"></div>
+  <div class="muted" style="margin-top:6px">You normally only need these settings once per device.</div>
+</div>
+
+</div></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const FIXED_SUPABASE_URL='https://nvnwjlgaachboddrpqss.supabase.co';
+const FIXED_SUPABASE_KEY='sb_publishable_Pgs9v-9nC8tE3xPGy1NNmg_nJ7UMNOH';
+const U='ai_supabase_url_v1',K='ai_supabase_key_v1',colors={active:'#16a34a',potential:'#2563eb',warm:'#eab308',lost:'#dc2626'};
+let db=null,user=null,accounts=[],chan=null;
+const map=L.map('map').setView([32.5007,-94.7405],7);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
+L.circle([32.5007,-94.7405],{radius:250*1609.344,color:'#2563eb',weight:2,dashArray:'8 6',fillOpacity:.05}).addTo(map);
+const layer=L.layerGroup().addTo(map);
+url.value=FIXED_SUPABASE_URL;key.value=FIXED_SUPABASE_KEY;
+
+function icon(c){return L.divIcon({className:'',html:`<div style="width:18px;height:18px;border-radius:50%;background:${c};border:3px solid white"></div>`,iconSize:[18,18],iconAnchor:[9,9]})}
+function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
+function updateGate(){
+  const gate=document.getElementById('loginGate');
+  const app=document.getElementById('mainApp');
+  if(user){
+    gate.classList.add('hidden');
+    app.classList.remove('hidden');
+    setTimeout(()=>map.invalidateSize(),100);
+  }else{
+    gate.classList.remove('hidden');
+    app.classList.add('hidden');
+  }
+}
+async function gateSignIn(){
+  const msg=document.getElementById('gateMsg');
+  if(!db){
+    try{
+      await connectNow();
+    }catch(err){
+      msg.className='status err';
+      msg.textContent='Could not connect to the cloud database.';
+      return;
+    }
+  }
+  const emailValue=document.getElementById('gateEmail').value.trim();
+  const passwordValue=document.getElementById('gatePassword').value;
+  const {data,error}=await db.auth.signInWithPassword({email:emailValue,password:passwordValue});
+  if(error){
+    msg.className='status err'; msg.textContent='Sign in failed: '+error.message; return;
+  }
+  user=data.user;
+  document.getElementById('email').value=emailValue;
+  authMsg.textContent='Signed in as '+user.email;
+  signout.style.display='inline-block'; signin.style.display='none'; signup.style.display='none';
+  updateGate();
+  await startLive();
+}
+document.getElementById('gateSignin').onclick=gateSignIn;
+document.getElementById('gatePassword').addEventListener('keydown',e=>{if(e.key==='Enter')gateSignIn();});
+
+function render(){layer.clearLayers();list.innerHTML='';accounts.forEach(a=>{const b=document.createElement('button');b.className='acct';b.type='button';b.innerHTML=`<b>${esc(a.company)}</b><br><span style="font-size:12px;color:#667085">${esc(a.address||'')} · ${esc(a.status)} · Updated ${new Date(a.updated_at).toLocaleString()}</span>`;b.onclick=()=>map.setView([a.latitude,a.longitude],14);list.appendChild(b);const m=L.marker([a.latitude,a.longitude],{icon:icon(colors[a.status])}).addTo(layer);m.bindPopup(`<b>${esc(a.company)}</b><br>${esc(a.address||'')}<br><button onclick="editA('${a.id}')">Edit</button> <button onclick="delA('${a.id}')">Delete</button>`)});}
+async function load(){if(!db||!user)return;syncMsg.textContent='Syncing...';const {data,error}=await db.from('accounts').select('*').order('updated_at',{ascending:false});if(error){syncMsg.textContent=error.message;return}accounts=data||[];render();syncMsg.textContent='Live cloud sync · '+new Date().toLocaleTimeString();}
+async function connectNow(){url.value=FIXED_SUPABASE_URL;key.value=FIXED_SUPABASE_KEY;db=window.supabase.createClient(FIXED_SUPABASE_URL,FIXED_SUPABASE_KEY,{auth:{persistSession:true}});const {data}=await db.auth.getSession();user=data.session?.user||null;setupMsg.textContent='Connected';if(user){authMsg.textContent='Signed in as '+user.email;signout.style.display='inline-block';signin.style.display='none';signup.style.display='none';updateGate();await startLive();}else{updateGate();syncMsg.textContent='Connected — sign in';}}
+async function startLive(){await load();if(chan)await db.removeChannel(chan);chan=db.channel('accounts-live').on('postgres_changes',{event:'*',schema:'public',table:'accounts'},()=>load()).subscribe();}
+connect.onclick=connectNow;
+signin.onclick=async()=>{const {data,error}=await db.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(error){authMsg.textContent=error.message;return}user=data.user;authMsg.textContent='Signed in as '+user.email;signout.style.display='inline-block';signin.style.display='none';signup.style.display='none';updateGate();await startLive();}
+signup.onclick=async()=>{const {data,error}=await db.auth.signUp({email:email.value.trim(),password:password.value});authMsg.textContent=error?error.message:(data.session?'Account created and signed in':'Account created; confirm email if required, then sign in');if(data.session){user=data.user;await startLive();}}
+signout.onclick=async()=>{await db.auth.signOut();user=null;accounts=[];render();updateGate();syncMsg.textContent='Signed out';}
+
+function parseCsv(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){f+='"';i++;}else if(c==='"')q=false;else f+=c;}else{if(c==='"')q=true;else if(c===','){r.push(f);f='';}else if(c==='\n'){r.push(f);rows.push(r);r=[];f='';}else if(c!=='\r')f+=c;}}if(f.length||r.length){r.push(f);rows.push(r);}if(!rows.length)return[];const h=rows.shift().map(x=>x.trim());return rows.filter(r=>r.some(v=>String(v).trim())).map(r=>{const o={};h.forEach((k,i)=>o[k]=(r[i]??'').trim());return o;});}
+function normStatus(s){const v=String(s||'').toLowerCase();if(v.includes('active')&&!v.includes('inactive'))return'active';if(v.includes('warm'))return'warm';if(v.includes('lost')||v.includes('cannot'))return'lost';return'potential';}
+function isDup(r){const n=String(r.Name||'').trim().toLowerCase(),la=parseFloat(r.Latitude),lo=parseFloat(r.Longitude);return accounts.some(a=>String(a.company||'').trim().toLowerCase()===n||(Number.isFinite(la)&&Number.isFinite(lo)&&Math.abs(+a.latitude-la)<.00015&&Math.abs(+a.longitude-lo)<.00015));}
+let pendingImport=[];
+previewImport.onclick=async()=>{const m=importMsg;if(!db||!user){m.className='status err';m.textContent='Sign in before importing.';return;}const f=importCsv.files[0];if(!f){m.className='status err';m.textContent='Choose the old CSV file first.';return;}const rows=parseCsv(await f.text());let dup=0,bad=0;pendingImport=[];for(const r of rows){const la=parseFloat(r.Latitude),lo=parseFloat(r.Longitude);if(!r.Name||!Number.isFinite(la)||!Number.isFinite(lo)){bad++;continue;}if(isDup(r)){dup++;continue;}pendingImport.push({user_id:user.id,company:r.Name.trim(),address:(r.Address||'').trim(),status:normStatus(r.Status),contact:(r.Contact||'').trim(),notes:(r.Notes||'').trim(),latitude:la,longitude:lo});}m.className='status ok';m.innerHTML=`Preview: <b>${rows.length}</b> records · <b>${pendingImport.length}</b> new · <b>${dup}</b> duplicates skipped · <b>${bad}</b> invalid.<br><button id="confirmImport" type="button" style="margin-top:8px">Import ${pendingImport.length} new accounts</button>`;confirmImport.onclick=doImport;};
+async function doImport(){if(!pendingImport.length){importMsg.textContent='No new accounts to import.';return;}importMsg.className='status warn';importMsg.textContent='Importing...';const n=pendingImport.length,{error}=await db.from('accounts').insert(pendingImport);if(error){importMsg.className='status err';importMsg.textContent='Import failed: '+error.message;return;}pendingImport=[];await load();importMsg.className='status ok';importMsg.textContent='Import complete: '+n+' new accounts added.';}
+
+refresh.onclick=load;
+map.on('click',e=>{lat.value=e.latlng.lat.toFixed(6);lon.value=e.latlng.lng.toFixed(6);});
+form.onsubmit=async e=>{
+  e.preventDefault();
+  const formMsgEl=document.getElementById('formMsg');
+  if(!db||!user){formMsgEl.textContent='Sign in first';return;}
+  const editIdEl=document.getElementById('editId');
+  const companyEl=document.getElementById('company');
+  const addressEl=document.getElementById('address');
+  const statusEl=document.getElementById('status');
+  const contactEl=document.getElementById('contact');
+  const notesEl=document.getElementById('notes');
+  const latEl=document.getElementById('lat');
+  const lonEl=document.getElementById('lon');
+  const payload={
+    user_id:user.id,
+    company:companyEl.value.trim(),
+    address:addressEl.value.trim(),
+    status:statusEl.value,
+    contact:contactEl.value.trim(),
+    notes:notesEl.value.trim(),
+    latitude:+latEl.value,
+    longitude:+lonEl.value
+  };
+  let error;
+  if(editIdEl.value){
+    ({error}=await db.from('accounts').update(payload).eq('id',editIdEl.value));
+  }else{
+    ({error}=await db.from('accounts').insert(payload));
+  }
+  if(error){formMsgEl.textContent=error.message;return;}
+  form.reset();
+  editIdEl.value='';
+  statusEl.value='potential';
+  formMsgEl.textContent='Saved to cloud';
+  await load();
+}
+window.editA=id=>{
+  const a=accounts.find(x=>x.id===id);
+  if(!a)return;
+  document.getElementById('editId').value=a.id;
+  document.getElementById('company').value=a.company||'';
+  document.getElementById('address').value=a.address||'';
+  document.getElementById('status').value=a.status||'potential';
+  document.getElementById('contact').value=a.contact||'';
+  document.getElementById('notes').value=a.notes||'';
+  document.getElementById('lat').value=a.latitude;
+  document.getElementById('lon').value=a.longitude;
+  document.getElementById('formMsg').textContent='Editing '+(a.company||'account');
+}
+window.delA=async id=>{if(!confirm('Delete this account?'))return;const {error}=await db.from('accounts').delete().eq('id',id);if(error)alert(error.message);else await load();}
+updateGate();
+setTimeout(connectNow,200);
+</script>
+</body></html>
