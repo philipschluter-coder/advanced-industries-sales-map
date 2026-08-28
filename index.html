@@ -177,8 +177,54 @@ async function doImport(){if(!pendingImport.length){importMsg.textContent='No ne
 
 refresh.onclick=load;
 map.on('click',e=>{lat.value=e.latlng.lat.toFixed(6);lon.value=e.latlng.lng.toFixed(6);});
-form.onsubmit=async e=>{e.preventDefault();if(!db||!user){formMsg.textContent='Sign in first';return}const payload={user_id:user.id,company:company.value.trim(),address:address.value.trim(),status:status.value,contact:contact.value.trim(),notes:notes.value.trim(),latitude:+lat.value,longitude:+lon.value};let error;if(editId.value){({error}=await db.from('accounts').update(payload).eq('id',editId.value))}else{({error}=await db.from('accounts').insert(payload))}if(error){formMsg.textContent=error.message;return}form.reset();editId.value='';status.value='potential';formMsg.textContent='Saved to cloud';await load();}
-window.editA=id=>{const a=accounts.find(x=>x.id===id);if(!a)return;editId.value=a.id;company.value=a.company;address.value=a.address||'';status.value=a.status;contact.value=a.contact||'';notes.value=a.notes||'';lat.value=a.latitude;lon.value=a.longitude;}
+form.onsubmit=async e=>{
+  e.preventDefault();
+  const formMsgEl=document.getElementById('formMsg');
+  if(!db||!user){formMsgEl.textContent='Sign in first';return;}
+  const editIdEl=document.getElementById('editId');
+  const companyEl=document.getElementById('company');
+  const addressEl=document.getElementById('address');
+  const statusEl=document.getElementById('status');
+  const contactEl=document.getElementById('contact');
+  const notesEl=document.getElementById('notes');
+  const latEl=document.getElementById('lat');
+  const lonEl=document.getElementById('lon');
+  const payload={
+    user_id:user.id,
+    company:companyEl.value.trim(),
+    address:addressEl.value.trim(),
+    status:statusEl.value,
+    contact:contactEl.value.trim(),
+    notes:notesEl.value.trim(),
+    latitude:+latEl.value,
+    longitude:+lonEl.value
+  };
+  let error;
+  if(editIdEl.value){
+    ({error}=await db.from('accounts').update(payload).eq('id',editIdEl.value));
+  }else{
+    ({error}=await db.from('accounts').insert(payload));
+  }
+  if(error){formMsgEl.textContent=error.message;return;}
+  form.reset();
+  editIdEl.value='';
+  statusEl.value='potential';
+  formMsgEl.textContent='Saved to cloud';
+  await load();
+}
+window.editA=id=>{
+  const a=accounts.find(x=>x.id===id);
+  if(!a)return;
+  document.getElementById('editId').value=a.id;
+  document.getElementById('company').value=a.company||'';
+  document.getElementById('address').value=a.address||'';
+  document.getElementById('status').value=a.status||'potential';
+  document.getElementById('contact').value=a.contact||'';
+  document.getElementById('notes').value=a.notes||'';
+  document.getElementById('lat').value=a.latitude;
+  document.getElementById('lon').value=a.longitude;
+  document.getElementById('formMsg').textContent='Editing '+(a.company||'account');
+}
 window.delA=async id=>{if(!confirm('Delete this account?'))return;const {error}=await db.from('accounts').delete().eq('id',id);if(error)alert(error.message);else await load();}
 updateGate();
 setTimeout(connectNow,200);
