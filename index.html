@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Advanced Industries Cloud Sales Map</title>
+<title>Advanced Sales Map</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
 body{margin:0;font-family:Arial;background:#f5f7fb;color:#172033}header{padding:14px 16px;background:#fff;border-bottom:1px solid #ddd}
@@ -18,9 +18,9 @@ button{padding:9px 11px;border:1px solid #bfc7d4;border-radius:8px;background:#f
 </style>
 </head>
 <body>
-<header><h1>Advanced Industries — Cloud Sales Territory</h1><div class="muted">Free OpenStreetMap + Supabase cloud database. Same account list on every device.</div></header>
+<header><h1>Advanced Sales Map</h1><div class="muted">Live sales territory map with cloud-synced account data.</div></header>
 <div id="loginGate">
-  <h2>Advanced Industries Sales Map</h2>
+  <h2>Advanced Sales Map</h2>
   <div class="muted">Sign in to view the territory map and account information.</div>
   <label>Email</label><input id="gateEmail" type="email" autocomplete="email">
   <label>Password</label><input id="gatePassword" type="password" autocomplete="current-password">
@@ -100,7 +100,7 @@ button{padding:9px 11px;border:1px solid #bfc7d4;border-radius:8px;background:#f
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
-const FIXED_SUPABASE_URL='https://nvnwjigaachboddrpqss.supabase.co';
+const FIXED_SUPABASE_URL='https://nvnwjlgaachboddrpqss.supabase.co';
 const FIXED_SUPABASE_KEY='sb_publishable_Pgs9v-9nC8tE3xPGy1NNmg_nJ7UMNOH';
 const U='ai_supabase_url_v1',K='ai_supabase_key_v1',colors={active:'#16a34a',potential:'#2563eb',warm:'#eab308',lost:'#dc2626'};
 let db=null,user=null,accounts=[],chan=null;
