@@ -69,6 +69,14 @@ button{padding:9px 11px;border:1px solid #bfc7d4;border-radius:8px;background:#f
 </div>
 
 <div class="card">
+  <h2>Import old account list</h2>
+  <input id="importCsv" type="file" accept=".csv,text/csv">
+  <button id="previewImport" type="button" style="margin-top:8px">Preview CSV import</button>
+  <div id="importMsg" class="status"></div>
+  <div class="muted" style="margin-top:6px">Checks the CSV against your cloud accounts first. Existing company or location matches are skipped.</div>
+</div>
+
+<div class="card">
   <h2>Cloud sync</h2>
   <button id="refresh">Refresh</button>
   <div id="syncMsg" class="status warn">Not connected</div>
@@ -159,6 +167,14 @@ connect.onclick=connectNow;
 signin.onclick=async()=>{const {data,error}=await db.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(error){authMsg.textContent=error.message;return}user=data.user;authMsg.textContent='Signed in as '+user.email;signout.style.display='inline-block';signin.style.display='none';signup.style.display='none';updateGate();await startLive();}
 signup.onclick=async()=>{const {data,error}=await db.auth.signUp({email:email.value.trim(),password:password.value});authMsg.textContent=error?error.message:(data.session?'Account created and signed in':'Account created; confirm email if required, then sign in');if(data.session){user=data.user;await startLive();}}
 signout.onclick=async()=>{await db.auth.signOut();user=null;accounts=[];render();updateGate();syncMsg.textContent='Signed out';}
+
+function parseCsv(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c==='"'&&t[i+1]==='"'){f+='"';i++;}else if(c==='"')q=false;else f+=c;}else{if(c==='"')q=true;else if(c===','){r.push(f);f='';}else if(c==='\n'){r.push(f);rows.push(r);r=[];f='';}else if(c!=='\r')f+=c;}}if(f.length||r.length){r.push(f);rows.push(r);}if(!rows.length)return[];const h=rows.shift().map(x=>x.trim());return rows.filter(r=>r.some(v=>String(v).trim())).map(r=>{const o={};h.forEach((k,i)=>o[k]=(r[i]??'').trim());return o;});}
+function normStatus(s){const v=String(s||'').toLowerCase();if(v.includes('active')&&!v.includes('inactive'))return'active';if(v.includes('warm'))return'warm';if(v.includes('lost')||v.includes('cannot'))return'lost';return'potential';}
+function isDup(r){const n=String(r.Name||'').trim().toLowerCase(),la=parseFloat(r.Latitude),lo=parseFloat(r.Longitude);return accounts.some(a=>String(a.company||'').trim().toLowerCase()===n||(Number.isFinite(la)&&Number.isFinite(lo)&&Math.abs(+a.latitude-la)<.00015&&Math.abs(+a.longitude-lo)<.00015));}
+let pendingImport=[];
+previewImport.onclick=async()=>{const m=importMsg;if(!db||!user){m.className='status err';m.textContent='Sign in before importing.';return;}const f=importCsv.files[0];if(!f){m.className='status err';m.textContent='Choose the old CSV file first.';return;}const rows=parseCsv(await f.text());let dup=0,bad=0;pendingImport=[];for(const r of rows){const la=parseFloat(r.Latitude),lo=parseFloat(r.Longitude);if(!r.Name||!Number.isFinite(la)||!Number.isFinite(lo)){bad++;continue;}if(isDup(r)){dup++;continue;}pendingImport.push({user_id:user.id,company:r.Name.trim(),address:(r.Address||'').trim(),status:normStatus(r.Status),contact:(r.Contact||'').trim(),notes:(r.Notes||'').trim(),latitude:la,longitude:lo});}m.className='status ok';m.innerHTML=`Preview: <b>${rows.length}</b> records · <b>${pendingImport.length}</b> new · <b>${dup}</b> duplicates skipped · <b>${bad}</b> invalid.<br><button id="confirmImport" type="button" style="margin-top:8px">Import ${pendingImport.length} new accounts</button>`;confirmImport.onclick=doImport;};
+async function doImport(){if(!pendingImport.length){importMsg.textContent='No new accounts to import.';return;}importMsg.className='status warn';importMsg.textContent='Importing...';const n=pendingImport.length,{error}=await db.from('accounts').insert(pendingImport);if(error){importMsg.className='status err';importMsg.textContent='Import failed: '+error.message;return;}pendingImport=[];await load();importMsg.className='status ok';importMsg.textContent='Import complete: '+n+' new accounts added.';}
+
 refresh.onclick=load;
 map.on('click',e=>{lat.value=e.latlng.lat.toFixed(6);lon.value=e.latlng.lng.toFixed(6);});
 form.onsubmit=async e=>{e.preventDefault();if(!db||!user){formMsg.textContent='Sign in first';return}const payload={user_id:user.id,company:company.value.trim(),address:address.value.trim(),status:status.value,contact:contact.value.trim(),notes:notes.value.trim(),latitude:+lat.value,longitude:+lon.value};let error;if(editId.value){({error}=await db.from('accounts').update(payload).eq('id',editId.value))}else{({error}=await db.from('accounts').insert(payload))}if(error){formMsg.textContent=error.message;return}form.reset();editId.value='';status.value='potential';formMsg.textContent='Saved to cloud';await load();}
