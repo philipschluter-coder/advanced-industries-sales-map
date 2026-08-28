@@ -86,7 +86,7 @@ button{padding:9px 11px;border:1px solid #bfc7d4;border-radius:8px;background:#f
   <div id="authMsg" class="status"></div>
 </div>
 
-<div class="card">
+<div class="card hidden">
   <h2>Cloud setup</h2>
   <label>Supabase Project URL</label><input id="url">
   <label>Publishable / anon key</label><input id="key" type="password">
@@ -100,13 +100,15 @@ button{padding:9px 11px;border:1px solid #bfc7d4;border-radius:8px;background:#f
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
+const FIXED_SUPABASE_URL='https://nvnwjigaachboddrpqss.supabase.co';
+const FIXED_SUPABASE_KEY='sb_publishable_Pgs9v-9nC8tE3xPGy1NNmg_nJ7UMNOH';
 const U='ai_supabase_url_v1',K='ai_supabase_key_v1',colors={active:'#16a34a',potential:'#2563eb',warm:'#eab308',lost:'#dc2626'};
 let db=null,user=null,accounts=[],chan=null;
 const map=L.map('map').setView([32.5007,-94.7405],7);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(map);
 L.circle([32.5007,-94.7405],{radius:250*1609.344,color:'#2563eb',weight:2,dashArray:'8 6',fillOpacity:.05}).addTo(map);
 const layer=L.layerGroup().addTo(map);
-url.value=localStorage.getItem(U)||'';key.value=localStorage.getItem(K)||'';
+url.value=FIXED_SUPABASE_URL;key.value=FIXED_SUPABASE_KEY;
 
 function icon(c){return L.divIcon({className:'',html:`<div style="width:18px;height:18px;border-radius:50%;background:${c};border:3px solid white"></div>`,iconSize:[18,18],iconAnchor:[9,9]})}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
@@ -125,9 +127,13 @@ function updateGate(){
 async function gateSignIn(){
   const msg=document.getElementById('gateMsg');
   if(!db){
-    msg.className='status err';
-    msg.textContent='Cloud connection is not configured on this device yet.';
-    return;
+    try{
+      await connectNow();
+    }catch(err){
+      msg.className='status err';
+      msg.textContent='Could not connect to the cloud database.';
+      return;
+    }
   }
   const emailValue=document.getElementById('gateEmail').value.trim();
   const passwordValue=document.getElementById('gatePassword').value;
@@ -147,7 +153,7 @@ document.getElementById('gatePassword').addEventListener('keydown',e=>{if(e.key=
 
 function render(){layer.clearLayers();list.innerHTML='';accounts.forEach(a=>{const b=document.createElement('button');b.className='acct';b.type='button';b.innerHTML=`<b>${esc(a.company)}</b><br><span style="font-size:12px;color:#667085">${esc(a.address||'')} · ${esc(a.status)} · Updated ${new Date(a.updated_at).toLocaleString()}</span>`;b.onclick=()=>map.setView([a.latitude,a.longitude],14);list.appendChild(b);const m=L.marker([a.latitude,a.longitude],{icon:icon(colors[a.status])}).addTo(layer);m.bindPopup(`<b>${esc(a.company)}</b><br>${esc(a.address||'')}<br><button onclick="editA('${a.id}')">Edit</button> <button onclick="delA('${a.id}')">Delete</button>`)});}
 async function load(){if(!db||!user)return;syncMsg.textContent='Syncing...';const {data,error}=await db.from('accounts').select('*').order('updated_at',{ascending:false});if(error){syncMsg.textContent=error.message;return}accounts=data||[];render();syncMsg.textContent='Live cloud sync · '+new Date().toLocaleTimeString();}
-async function connectNow(){localStorage.setItem(U,url.value.trim());localStorage.setItem(K,key.value.trim());db=window.supabase.createClient(url.value.trim(),key.value.trim(),{auth:{persistSession:true}});const {data}=await db.auth.getSession();user=data.session?.user||null;setupMsg.textContent='Connected';if(user){authMsg.textContent='Signed in as '+user.email;signout.style.display='inline-block';signin.style.display='none';signup.style.display='none';updateGate();await startLive();}else{updateGate();syncMsg.textContent='Connected — sign in';}}
+async function connectNow(){url.value=FIXED_SUPABASE_URL;key.value=FIXED_SUPABASE_KEY;db=window.supabase.createClient(FIXED_SUPABASE_URL,FIXED_SUPABASE_KEY,{auth:{persistSession:true}});const {data}=await db.auth.getSession();user=data.session?.user||null;setupMsg.textContent='Connected';if(user){authMsg.textContent='Signed in as '+user.email;signout.style.display='inline-block';signin.style.display='none';signup.style.display='none';updateGate();await startLive();}else{updateGate();syncMsg.textContent='Connected — sign in';}}
 async function startLive(){await load();if(chan)await db.removeChannel(chan);chan=db.channel('accounts-live').on('postgres_changes',{event:'*',schema:'public',table:'accounts'},()=>load()).subscribe();}
 connect.onclick=connectNow;
 signin.onclick=async()=>{const {data,error}=await db.auth.signInWithPassword({email:email.value.trim(),password:password.value});if(error){authMsg.textContent=error.message;return}user=data.user;authMsg.textContent='Signed in as '+user.email;signout.style.display='inline-block';signin.style.display='none';signup.style.display='none';updateGate();await startLive();}
@@ -159,6 +165,6 @@ form.onsubmit=async e=>{e.preventDefault();if(!db||!user){formMsg.textContent='S
 window.editA=id=>{const a=accounts.find(x=>x.id===id);if(!a)return;editId.value=a.id;company.value=a.company;address.value=a.address||'';status.value=a.status;contact.value=a.contact||'';notes.value=a.notes||'';lat.value=a.latitude;lon.value=a.longitude;}
 window.delA=async id=>{if(!confirm('Delete this account?'))return;const {error}=await db.from('accounts').delete().eq('id',id);if(error)alert(error.message);else await load();}
 updateGate();
-if(url.value&&key.value)setTimeout(connectNow,200);
+setTimeout(connectNow,200);
 </script>
 </body></html>
